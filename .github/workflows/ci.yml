@@ -1,0 +1,32 @@
+name: CI — craftelist-environment
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  compose-and-scripts:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout craftelist-environment
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Validate Docker Compose syntax
+        run: |
+          docker compose -f docker-compose.dev.yml --env-file .env.example config -q
+          docker compose -f docker-compose.rust-dev.yml config -q
+
+      - name: Syntax check Python scripts
+        run: |
+          python -m py_compile scripts/*.py tests/*.py
+
+      - name: Run sync script unit tests
+        run: |
+          python -m unittest discover -s tests -p "test_*.py" -v
