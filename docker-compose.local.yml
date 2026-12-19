@@ -99,7 +99,7 @@ services:
       dockerfile: Dockerfile
       additional_contexts:
         craftelist_ui: ../craftelist-ui
-        incodiy_pkgs: D:/worksites/incodiy/packages
+        incodiy_pkgs: ../../../packages
       args:
         NEXT_PUBLIC_API_BASE_URL: http://localhost:${HOST_API_PORT:?HOST_API_PORT is required}/api/v1
     container_name: craftelist-platform-admin-local
@@ -115,7 +115,7 @@ services:
       dockerfile: Dockerfile
       additional_contexts:
         craftelist_ui: ../craftelist-ui
-        incodiy_pkgs: D:/worksites/incodiy/packages
+        incodiy_pkgs: ../../../packages
       args:
         NEXT_PUBLIC_API_BASE_URL: http://localhost:${HOST_API_PORT:?HOST_API_PORT is required}/api/v1
     container_name: craftelist-tenant-admin-local
@@ -131,7 +131,7 @@ services:
       dockerfile: Dockerfile
       additional_contexts:
         craftelist_ui: ../craftelist-ui
-        incodiy_pkgs: D:/worksites/incodiy/packages
+        incodiy_pkgs: ../../../packages
       args:
         NEXT_PUBLIC_API_BASE_URL: http://localhost:${HOST_API_PORT:?HOST_API_PORT is required}/api/v1
     container_name: craftelist-frontpage-local

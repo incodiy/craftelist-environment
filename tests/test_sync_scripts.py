@@ -13,6 +13,7 @@ ENV_ROOT = Path(__file__).resolve().parent.parent
 WORKSPACE_ROOT = ENV_ROOT.parent
 sys.path.insert(0, str(ENV_ROOT / "scripts"))
 
+import check_ports  # noqa: E402
 import sync_incodiy_packages as incodiy_sync  # noqa: E402
 import sync_openapi_clients as openapi_sync  # noqa: E402
 
@@ -100,6 +101,21 @@ class SyncScriptsTests(unittest.TestCase):
             self.assertIn("jobs:", content)
             self.assertNotIn("sk_live_", content)
             self.assertNotIn("xnd_production_", content)
+
+    def test_check_ports_parses_and_detects_duplicates(self) -> None:
+        sample = (
+            "# comment\n"
+            "HOST_API_PORT=8180\n"
+            "HOST_PLATFORM_ADMIN_PORT=3101\n"
+            "HOST_TENANT_ADMIN_PORT=3101\n"
+            "JWT_SECRET=ignored\n"
+        )
+        parsed = check_ports.parse_host_ports(sample)
+        self.assertEqual(parsed["HOST_API_PORT"], 8180)
+        self.assertEqual(len(parsed), 3)
+        dups = check_ports.find_duplicate_ports(parsed)
+        self.assertEqual(len(dups), 1)
+        self.assertEqual(dups[0][0], 3101)
 
 
 if __name__ == "__main__":
