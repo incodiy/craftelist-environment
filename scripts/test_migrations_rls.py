@@ -26,16 +26,8 @@ PG_USER = os.getenv("POSTGRES_USER", "craftelist_migrator")
 PG_DB = os.getenv("POSTGRES_DB", "craftelist_dev")
 APP_ROUTER = os.getenv("APP_ROUTER_DB_USER", "craftelist_app_router")
 
-UP_FILES = [
-    MIGRATIONS_DIR / "0001_enums_and_extensions.up.sql",
-    MIGRATIONS_DIR / "0002_initial_schema.up.sql",
-    MIGRATIONS_DIR / "0003_rls_policies_and_views.up.sql",
-]
-DOWN_FILES = [
-    MIGRATIONS_DIR / "0003_rls_policies_and_views.down.sql",
-    MIGRATIONS_DIR / "0002_initial_schema.down.sql",
-    MIGRATIONS_DIR / "0001_enums_and_extensions.down.sql",
-]
+UP_FILES = sorted(MIGRATIONS_DIR.glob("*.up.sql"))
+DOWN_FILES = sorted(MIGRATIONS_DIR.glob("*.down.sql"), reverse=True)
 
 TENANT_A = "01940000-0000-7000-8000-0000000000a1"
 TENANT_B = "01940000-0000-7000-8000-0000000000b1"
@@ -255,6 +247,19 @@ def t08_webhook_token_hash() -> None:
         user=APP_ROUTER,
     ).stdout.strip().splitlines()
     assert out_miss[-1] == "0", f"Webhook lookup leaked for wrong token hash: {out_miss}"
+
+    # Verify encrypted_api_key remains strictly denied to craftelist_role_webhook
+    psql(
+        f"""
+        BEGIN;
+        SET LOCAL ROLE craftelist_role_webhook;
+        SET LOCAL app.webhook_token_hash = '{TOKEN_HASH_A}';
+        SELECT encrypted_api_key FROM tenant_payment_gateway_configs;
+        COMMIT;
+        """,
+        user=APP_ROUTER,
+        expect_ok=False,
+    )
 
 
 def t09_auth_onboarding_returning() -> None:
