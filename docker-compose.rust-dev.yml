@@ -1,0 +1,22 @@
+services:
+  rust-dev:
+    image: rust:1.90-bookworm
+    container_name: craftelist-rust-dev
+    working_dir: /workspace
+    command: ["sleep", "infinity"]
+    volumes:
+      - ..:/workspace
+      - craftelist_cargo_registry:/usr/local/cargo/registry
+      - craftelist_cargo_target:/workspace/target
+    networks:
+      - craftelist_dev_net
+    environment:
+      CARGO_TERM_COLOR: always
+
+volumes:
+  craftelist_cargo_registry:
+  craftelist_cargo_target:
+
+networks:
+  craftelist_dev_net:
+    external: true
