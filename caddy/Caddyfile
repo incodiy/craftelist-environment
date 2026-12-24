@@ -1,0 +1,52 @@
+{
+    email {$ACME_EMAIL}
+}
+
+(cloudflare_tls) {
+    tls {
+        dns cloudflare {env.CLOUDFLARE_API_TOKEN}
+    }
+}
+
+(security_headers) {
+    header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+        X-Content-Type-Options "nosniff"
+        X-Frame-Options "SAMEORIGIN"
+        Referrer-Policy "strict-origin-when-cross-origin"
+        -Server
+    }
+}
+
+# A-01: Platform Superadmin Portal (host-only cookie isolation)
+admin.{$APP_ROOT_DOMAIN} {
+    import cloudflare_tls
+    import security_headers
+    reverse_proxy platform-admin:3001
+}
+
+# W-01..W-10: Tenant Backoffice & Web POS
+app.{$APP_ROOT_DOMAIN} {
+    import cloudflare_tls
+    import security_headers
+    reverse_proxy tenant-admin:3002
+}
+
+# Backend REST API (rolling-restart dual-replica active healthcheck)
+api.{$APP_ROOT_DOMAIN} {
+    import cloudflare_tls
+    import security_headers
+    reverse_proxy craftelist-api-a:8080 craftelist-api-b:8080 {
+        lb_policy round_robin
+        health_uri /health/ready
+        health_interval 10s
+        health_timeout 3s
+    }
+}
+
+# S-01: Public Storefront Ruang A ({slug}.craftelist.id)
+*.{$APP_ROOT_DOMAIN} {
+    import cloudflare_tls
+    import security_headers
+    reverse_proxy frontpage:3003
+}

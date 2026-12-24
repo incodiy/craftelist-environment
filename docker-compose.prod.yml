@@ -1,0 +1,215 @@
+services:
+  caddy:
+    build:
+      context: ./caddy
+      dockerfile: Dockerfile
+    container_name: craftelist-caddy-prod
+    restart: unless-stopped
+    environment:
+      APP_ROOT_DOMAIN: ${APP_ROOT_DOMAIN:?APP_ROOT_DOMAIN is required}
+      ACME_EMAIL: ${ACME_EMAIL:?ACME_EMAIL is required}
+      CLOUDFLARE_API_TOKEN: ${CLOUDFLARE_API_TOKEN:?CLOUDFLARE_API_TOKEN is required}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - craftelist_caddy_data:/data
+      - craftelist_caddy_config:/config
+    depends_on:
+      - craftelist-api-a
+      - craftelist-api-b
+      - platform-admin
+      - tenant-admin
+      - frontpage
+    networks:
+      - craftelist_internal
+
+  postgres:
+    build:
+      context: ./postgres
+      dockerfile: Dockerfile.pitr
+    container_name: craftelist-postgres-prod
+    restart: unless-stopped
+    command: ["postgres", "-c", "config_file=/etc/postgresql/postgresql.pitr.conf"]
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?POSTGRES_USER is required}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      POSTGRES_DB: ${POSTGRES_DB:?POSTGRES_DB is required}
+      APP_ROUTER_DB_PASSWORD: ${APP_ROUTER_DB_PASSWORD:?APP_ROUTER_DB_PASSWORD is required}
+      WALG_S3_PREFIX: ${WALG_S3_PREFIX:?WALG_S3_PREFIX is required}
+      WALG_LIBSODIUM_KEY: ${WALG_LIBSODIUM_KEY:?WALG_LIBSODIUM_KEY is required}
+      AWS_ENDPOINT: ${S3_ENDPOINT:?S3_ENDPOINT is required}
+      AWS_REGION: ${S3_REGION:?S3_REGION is required}
+      AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY:?S3_ACCESS_KEY is required}
+      AWS_SECRET_ACCESS_KEY: ${S3_SECRET_KEY:?S3_SECRET_KEY is required}
+    volumes:
+      - craftelist_postgres_prod_data:/var/lib/postgresql/data
+      - ./postgres/init-roles.sh:/docker-entrypoint-initdb.d/00-init-roles.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks:
+      - craftelist_internal
+
+  redis:
+    image: redis:7-alpine
+    container_name: craftelist-redis-prod
+    restart: unless-stopped
+    command:
+      - redis-server
+      - --requirepass
+      - ${REDIS_PASSWORD:?REDIS_PASSWORD is required}
+      - --appendonly
+      - "yes"
+    volumes:
+      - craftelist_redis_prod_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD}", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks:
+      - craftelist_internal
+
+  craftelist-api-a: &api_service
+    build:
+      context: ../craftelist-backend-api
+      dockerfile: Dockerfile
+      additional_contexts:
+        craftelist_core: ../craftelist-core
+    container_name: craftelist-api-a
+    restart: unless-stopped
+    environment: &api_env
+      APP_ENV: ${APP_ENV:?APP_ENV is required}
+      ALLOW_DEV_SEED: "false"
+      APP_HOST: 0.0.0.0
+      APP_PORT: "8080"
+      RUST_LOG: info,craftelist_api=info
+      DATABASE_URL: postgres://craftelist_app_router:${APP_ROUTER_DB_PASSWORD:?APP_ROUTER_DB_PASSWORD is required}@postgres:5432/${POSTGRES_DB:?POSTGRES_DB is required}
+      DATABASE_MAX_CONNECTIONS: "15"
+      REDIS_URL: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD is required}@redis:6379/0
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required}
+      WEBHOOK_SIGNATURE_SECRET: ${WEBHOOK_SIGNATURE_SECRET:?WEBHOOK_SIGNATURE_SECRET is required}
+      DATA_ENCRYPTION_KEY_BASE64: ${DATA_ENCRYPTION_KEY_BASE64:?DATA_ENCRYPTION_KEY_BASE64 is required}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:?CORS_ALLOWED_ORIGINS is required}
+      S3_ENDPOINT: ${S3_ENDPOINT:?S3_ENDPOINT is required}
+      S3_REGION: ${S3_REGION:?S3_REGION is required}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:?S3_ACCESS_KEY is required}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:?S3_SECRET_KEY is required}
+      S3_PUBLIC_MEDIA_BUCKET: ${S3_PUBLIC_MEDIA_BUCKET:?S3_PUBLIC_MEDIA_BUCKET is required}
+      S3_PRIVATE_BUCKET: ${S3_PRIVATE_BUCKET:?S3_PRIVATE_BUCKET is required}
+      S3_SIGNED_URL_TTL_SECONDS: "300"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - craftelist_internal
+
+  craftelist-api-b:
+    <<: *api_service
+    container_name: craftelist-api-b
+
+  craftelist-worker:
+    <<: *api_service
+    container_name: craftelist-worker-prod
+    command: ["craftelist-worker"]
+    healthcheck:
+      disable: true
+
+  platform-admin:
+    build:
+      context: ../craftelist-platform-admin
+      dockerfile: Dockerfile
+      additional_contexts:
+        craftelist_ui: ../craftelist-ui
+        incodiy_pkgs: ../../../packages
+      args:
+        NEXT_PUBLIC_API_BASE_URL: https://api.${APP_ROOT_DOMAIN:?APP_ROOT_DOMAIN is required}/api/v1
+        NEXT_PUBLIC_STOREFRONT_BASE_DOMAIN: ${APP_ROOT_DOMAIN:?APP_ROOT_DOMAIN is required}
+        NEXT_PUBLIC_DEFAULT_STOREFRONT_SLUG: ""
+    container_name: craftelist-platform-admin-prod
+    restart: unless-stopped
+    depends_on:
+      - craftelist-api-a
+    networks:
+      - craftelist_internal
+
+  tenant-admin:
+    build:
+      context: ../craftelist-tenant-admin
+      dockerfile: Dockerfile
+      additional_contexts:
+        craftelist_ui: ../craftelist-ui
+        incodiy_pkgs: ../../../packages
+      args:
+        NEXT_PUBLIC_API_BASE_URL: https://api.${APP_ROOT_DOMAIN:?APP_ROOT_DOMAIN is required}/api/v1
+        NEXT_PUBLIC_STOREFRONT_BASE_DOMAIN: ${APP_ROOT_DOMAIN:?APP_ROOT_DOMAIN is required}
+        NEXT_PUBLIC_DEFAULT_STOREFRONT_SLUG: ""
+    container_name: craftelist-tenant-admin-prod
+    restart: unless-stopped
+    depends_on:
+      - craftelist-api-a
+    networks:
+      - craftelist_internal
+
+  frontpage:
+    build:
+      context: ../craftelist-frontpage
+      dockerfile: Dockerfile
+      additional_contexts:
+        craftelist_ui: ../craftelist-ui
+        incodiy_pkgs: ../../../packages
+      args:
+        NEXT_PUBLIC_API_BASE_URL: https://api.${APP_ROOT_DOMAIN:?APP_ROOT_DOMAIN is required}/api/v1
+        NEXT_PUBLIC_STOREFRONT_BASE_DOMAIN: ${APP_ROOT_DOMAIN:?APP_ROOT_DOMAIN is required}
+        NEXT_PUBLIC_DEFAULT_STOREFRONT_SLUG: ""
+    container_name: craftelist-frontpage-prod
+    restart: unless-stopped
+    depends_on:
+      - craftelist-api-a
+    networks:
+      - craftelist_internal
+
+  backup-sidecar:
+    image: postgres:16-bookworm
+    container_name: craftelist-backup-sidecar
+    restart: unless-stopped
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - |
+        while true; do
+          /scripts/backup_pg_dump.sh
+          sleep 86400
+        done
+    environment:
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGUSER: ${POSTGRES_USER:?POSTGRES_USER is required}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      PGDATABASE: ${POSTGRES_DB:?POSTGRES_DB is required}
+      BACKUP_DIR: /backups
+      BACKUP_RETENTION_DAYS: "30"
+    volumes:
+      - ./scripts/backup_pg_dump.sh:/scripts/backup_pg_dump.sh:ro
+      - craftelist_pg_backups:/backups
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - craftelist_internal
+
+volumes:
+  craftelist_caddy_data:
+  craftelist_caddy_config:
+  craftelist_postgres_prod_data:
+  craftelist_redis_prod_data:
+  craftelist_pg_backups:
+
+networks:
+  craftelist_internal:
+    name: craftelist_internal
+    driver: bridge
