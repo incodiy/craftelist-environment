@@ -67,7 +67,7 @@ services:
         craftelist_core: ../craftelist-core
     container_name: craftelist-api-local
     restart: unless-stopped
-    environment:
+    environment: &api_env
       APP_HOST: 0.0.0.0
       APP_PORT: "8080"
       RUST_LOG: info,craftelist_api=debug
@@ -92,6 +92,24 @@ services:
       postgres:
         condition: service_healthy
       redis:
+        condition: service_healthy
+
+  worker:
+    image: craftelist-environment-api:latest
+    container_name: craftelist-worker-local
+    restart: unless-stopped
+    command: ["craftelist-worker"]
+    healthcheck:
+      disable: true
+    environment: *api_env
+    depends_on:
+      api:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio:
         condition: service_healthy
 
   platform-admin:
