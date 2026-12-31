@@ -86,6 +86,7 @@ services:
       S3_PUBLIC_MEDIA_BUCKET: ${S3_PUBLIC_MEDIA_BUCKET:?S3_PUBLIC_MEDIA_BUCKET is required}
       S3_PRIVATE_BUCKET: ${S3_PRIVATE_BUCKET:?S3_PRIVATE_BUCKET is required}
       S3_SIGNED_URL_TTL_SECONDS: "300"
+      HOLIDAY_FEED_URL: ${HOLIDAY_FEED_URL:-}
     ports:
       - "${HOST_API_PORT:?HOST_API_PORT is required}:8080"
     depends_on:
